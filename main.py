@@ -1,137 +1,138 @@
-# main.py
-import os
+"""TaskMaster — Modular Linux System Manager."""
+
+import platform
+import shutil
 import sys
-from colorama import Fore, Back, Style, init
-from system_monitor import SystemMonitor
-from system_tasks import SystemTasks
-from network_tools import NetworkTools
-from service_manager import ServiceManager
-from process_manager import ProcessManager
-from disk_tools import DiskTools
-from user_manager import UserManager
-from package_manager import PackageManager
 
-# Initialize colorama
-init()
+from colorama import Fore, Style
+
+from src.core.icons import Icons
+from src.core.ui import center_block, clear_screen, pause, print_err, print_info, visible_len
+from src.features import backup, disk, monitor, network, packages, processes, security, services, system
+
+BANNER_LARGE = [
+    " ██████╗██╗     ██╗  ████████╗ █████╗ ███████╗██╗  ██╗███╗   ███╗ █████╗ ███╗   ██╗ █████╗  ██████╗ ███████╗██████╗ ",
+    "██╔════╝██║     ██║  ╚══██╔══╝██╔══██╗██╔════╝██║ ██╔╝████╗ ████║██╔══██╗████╗  ██║██╔══██╗██╔════╝ ██╔════╝██╔══██╗",
+    "██║     ██║     ██║     ██║   ███████║███████╗█████╔╝ ██╔████╔██║███████║██╔██╗ ██║███████║██║  ███╗█████╗  ██████╔╝",
+    "██║     ██║     ██║     ██║   ██╔══██║╚════██║██╔═██╗ ██║╚██╔╝██║██╔══██║██║╚██╗██║██╔══██║██║   ██║██╔══╝  ██╔══██╗",
+    "╚██████╗███████╗██║     ██║   ██║  ██║███████║██║  ██╗██║ ╚═╝ ██║██║  ██║██║ ╚████║██║  ██║╚██████╔╝███████╗██║  ██║",
+    " ╚═════╝╚══════╝╚═╝     ╚═╝   ╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝╚═╝     ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝╚═╝  ╚═╝ ╚═════╝ ╚══════╝╚═╝  ╚═╝",
+]
+
+BANNER_SMALL = [
+    "▄███╗██╗  ██╗  ████╗ ▄███╗ ▄███╗██╗ █╗ █▄ ▄█╗ ▄███╗ ██╗ █╗ ▄███╗ ▄███╗████╗ ███╗ ",
+    "██╔═╝██║  ██║  ╚██╔╝██╔██╗██▄═╝ ███╔╝  █████║██╔██╗███╗█║██╔██╗██╔═╝ ███╔╝██╔█╗",
+    "██║  ██║  ██║   ██║ █████║╚═██╗ ██╔█╗  ██▀██║█████║██╔██║█████║██║█╗ ██╔═╝ ███╔╝",
+    "╚███╗████╗██╝   ╚═╝ ╚═╝╚═╝████╝ ╚═╝╚╝  ╚╝ ╚═╝╚═╝╚═╝╚═╝╚═╝╚═╝╚═╝╚███╝ ████╗██╚█╗",
+]
+
+BANNER_COLORS = [Fore.CYAN, Fore.CYAN, Fore.BLUE, Fore.BLUE, Fore.MAGENTA, Fore.MAGENTA]
 
 
-def display_banner():
-    print(
-        f"""{Fore.CYAN}
-    ████████╗ █████╗ ███████╗██╗  ██╗    ███╗   ███╗ █████╗ ███╗   ██╗ █████╗  ██████╗ ███████╗██████╗ 
-    ╚══██╔══╝██╔══██╗██╔════╝██║ ██╔╝    ████╗ ████║██╔══██╗████╗  ██║██╔══██╗██╔════╝ ██╔════╝██╔══██╗
-       ██║   ███████║███████╗█████╔╝     ██╔████╔██║███████║██╔██╗ ██║███████║██║  ███╗█████╗  ██████╔╝
-       ██║   ██╔══██║╚════██║██╔═██╗     ██║╚██╔╝██║██╔══██║██║╚██╗██║██╔══██║██║   ██║██╔══╝  ██╔══██╗
-       ██║   ██║  ██║███████║██║  ██╗    ██║ ╚═╝ ██║██║  ██║██║ ╚████║██║  ██║╚██████╔╝███████╗██║  ██║
-       ╚═╝   ╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝    ╚═╝     ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝╚═╝  ╚═╝ ╚═════╝ ╚══════╝╚═╝  ╚═╝
-    {Style.RESET_ALL}"""
-    )
+def _box_line(content: str, width: int, border_color: str = Fore.MAGENTA) -> str:
+    """Center content inside a box of given inner width."""
+    vlen = visible_len(content)
+    left = max((width - vlen) // 2, 0)
+    right = max(width - vlen - left, 0)
+    return f"{border_color}│{' ' * left}{content}{Style.RESET_ALL}{' ' * right}{border_color}│"
 
 
-def display_status_bar():
-    monitor = SystemMonitor()
+def _build_banner() -> str:
+    """Pick the banner that fits the terminal and apply the color gradient."""
+    columns = shutil.get_terminal_size().columns
+    art = BANNER_LARGE if columns >= len(BANNER_LARGE[0]) else BANNER_SMALL
+    return "\n".join(
+        f"{BANNER_COLORS[i]}{Style.BRIGHT}{line}" for i, line in enumerate(art)
+    ) + Style.RESET_ALL
+
+
+def render_dashboard() -> None:
+    """Display a centered, compact big heading, live status bar, and main menu."""
     cpu = monitor.get_cpu_usage()
     mem = monitor.get_memory_usage()
+    temp = monitor.get_cpu_temperature()
+    uptime = monitor.get_uptime()
+    host = platform.node()
 
-    print(
-        f"""
-    {Fore.YELLOW}╔═══ System Status ══════════════════════════════════════════════════════════════════╗
-    ║ 🖥️  CPU: {cpu}% | 🧠 RAM: {mem['percent']}% | 🌡️  Temp: {monitor.get_cpu_temperature()}°C | ⏰ Uptime: {monitor.get_uptime()}
-    ╚════════════════════════════════════════════════════════════════════════════════════╝{Style.RESET_ALL}
-    """
+    sub_line = f"{Fore.CYAN}{Icons.OS}  Linux System Manager   {Fore.MAGENTA}•   {Fore.CYAN}{Icons.HOST} {host}"
+    status_line = (
+        f"{Fore.CYAN}{Icons.CPU} CPU: {Fore.WHITE}{cpu:>4.1f}%   "
+        f"{Fore.GREEN}{Icons.RAM} RAM: {Fore.WHITE}{mem['percent']:>4.1f}%   "
+        f"{Fore.YELLOW}{Icons.TEMP} Temp: {Fore.WHITE}{temp}°C   "
+        f"{Fore.BLUE}{Icons.CLOCK} {Fore.WHITE}{uptime}"
     )
 
+    w = max(visible_len(sub_line), visible_len(status_line), 64) + 6
 
-def display_menu():
-    print(
-        f"""{Fore.GREEN}
-    ┌───────────── 🎯 Main Menu ─────────────┐    ┌───────── 💻 System Tools ──────────┐
-    │  1. System Monitor 📊                  │    │  8. Service Management 🔧          │
-    │  2. Process Manager 🔄                 │    │  9. Package Management 📦          │
-    │  3. Disk Tools 💾                      │    │  10. User Management 👥            │
-    │  4. Network Tools 🌐                   │    │  11. System Backup 💾              │
-    │  5. System Tasks ⚡                    │    │  12. System Restore 🔄             │
-    │  6. Performance Monitor 📈             │    │  13. Security Tools 🔒             │
-    │  7. Resource Usage 📊                  │    │  14. System Logs 📝                │
-    └────────────────────────────────────────┘    └────────────────────────────────────┘
-    {Fore.YELLOW}                                   
-    ┌───────── ⚙️  System Actions ──────────┐   
-    │  15. Update System 🔄                 │   
-    │  16. Upgrade System ⬆️                │   
-    │  17. Clean System 🧹                  │   
-    └───────────────────────────────────────┘   
-    
-     {Fore.RED}
-    ┌────── ⚠️  Power Options ─────┐
-    │  18. Shutdown System 🔌      │ 
-    │  19. Restart System 🔃       │
-    │  0.  Exit ❌                 │
-    └──────────────────────────────┘{Style.RESET_ALL}
-     """
-    )
+    header = "\n".join([
+        f"{Fore.MAGENTA}╭{'─' * w}╮",
+        _box_line(sub_line, w),
+        f"{Fore.MAGENTA}├{'─' * w}┤",
+        _box_line(status_line, w),
+        f"{Fore.MAGENTA}╰{'─' * w}╯{Style.RESET_ALL}",
+    ])
+
+    col = (w - 1) // 2
+    col_r = w - 1 - col
+    menu_rows = [
+        ("1", Icons.CHART, "System Monitor", "5", Icons.SERVICE, "Service Manager"),
+        ("2", Icons.PROC, "Process Manager", "6", Icons.PKG, "Package Manager"),
+        ("3", Icons.DISK, "Disk Tools", "7", Icons.BACKUP, "Backup & Restore"),
+        ("4", Icons.NET, "Network Tools", "8", Icons.SECURITY, "Security Tools"),
+    ]
+
+    menu_lines = [f"{Fore.CYAN}╭{'─' * col}┬{'─' * col_r}╮"]
+    for k1, i1, l1, k2, i2, l2 in menu_rows:
+        left = f"   {k1}. {i1}  {l1}".ljust(col)
+        right = f"   {k2}. {i2}  {l2}".ljust(col_r)
+        menu_lines.append(f"│{Fore.WHITE}{left}{Fore.CYAN}│{Fore.WHITE}{right}{Fore.CYAN}│")
+    menu_lines.append(f"├{'─' * col}┴{'─' * col_r}┤")
+    footer_left = f"   9. {Icons.POWER}  System, Logs & Power"
+    footer_right = f"0. {Icons.EXIT}  Exit   "
+    gap = " " * max(w - len(footer_left) - len(footer_right), 1)
+    menu_lines.append(f"│{Fore.YELLOW}{footer_left}{gap}{Fore.RED}{footer_right}{Fore.CYAN}│")
+    menu_lines.append(f"╰{'─' * w}╯{Style.RESET_ALL}")
+
+    print(center_block(_build_banner()))
+    print(center_block(header))
+    print()
+    print(center_block("\n".join(menu_lines)))
 
 
-def main():
-    system_monitor = SystemMonitor()
-    system_tasks = SystemTasks()
-    network_tools = NetworkTools()
-    service_manager = ServiceManager()
-    process_manager = ProcessManager()
-    disk_tools = DiskTools()
-    user_manager = UserManager()
-    package_manager = PackageManager()
+def main() -> None:
+    handlers = {
+        "1": monitor.show_monitor_menu,
+        "2": processes.show_process_menu,
+        "3": disk.show_disk_menu,
+        "4": network.show_network_menu,
+        "5": services.show_services_menu,
+        "6": packages.show_packages_menu,
+        "7": backup.show_backup_menu,
+        "8": security.show_security_menu,
+        "9": system.show_system_menu,
+    }
 
     while True:
-        os.system("clear")
-        display_banner()
-        display_status_bar()
-        display_menu()
-
+        clear_screen()
+        render_dashboard()
         try:
-            choice = input(f"{Fore.CYAN}Enter your choice (0-19): {Style.RESET_ALL}")
-
+            choice = input(f"\n{Fore.MAGENTA}{Icons.ARROW} Select (0-9): {Style.RESET_ALL}").strip()
             if choice == "0":
-                print(
-                    f"\n{Fore.YELLOW}👋 Thank you for using Task Manager! Goodbye!{Style.RESET_ALL}"
-                )
+                print_info("Goodbye!")
                 sys.exit(0)
-
-            handlers = {
-                "1": system_monitor.show_system_info,
-                "2": process_manager.show_processes,
-                "3": disk_tools.show_disk_menu,
-                "4": network_tools.show_network_menu,
-                "5": system_tasks.show_tasks_menu,
-                "6": system_monitor.show_performance,
-                "7": system_monitor.show_resource_usage,
-                "8": service_manager.show_services_menu,
-                "9": package_manager.show_package_menu,
-                "10": user_manager.show_user_menu,
-                "11": system_tasks.backup_system,
-                "12": system_tasks.restore_system,
-                "13": system_tasks.security_menu,
-                "14": system_tasks.show_logs,
-                "15": system_tasks.update_system,
-                "16": system_tasks.upgrade_system,
-                "17": system_tasks.clean_system,
-                "18": system_tasks.shutdown_system,
-                "19": system_tasks.restart_system,
-            }
-
-            if choice in handlers:
-                handlers[choice]()
+            handler = handlers.get(choice)
+            if handler:
+                handler()
             else:
-                print(
-                    f"{Fore.RED}❌ Invalid choice. Please try again.{Style.RESET_ALL}"
-                )
-
+                print_err("Invalid choice. Please enter 0-9.")
+                pause()
         except KeyboardInterrupt:
-            print(f"\n{Fore.YELLOW}👋 Exiting Task Manager...{Style.RESET_ALL}")
+            print()
+            print_info("Exiting TaskMaster...")
             sys.exit(0)
-        except Exception as e:
-            print(f"{Fore.RED}❌ Error: {str(e)}{Style.RESET_ALL}")
-
-        input(f"\n{Fore.YELLOW}Press Enter to continue...{Style.RESET_ALL}")
+        except Exception as exc:
+            print_err(f"Unexpected error: {exc}")
+            pause()
 
 
 if __name__ == "__main__":
